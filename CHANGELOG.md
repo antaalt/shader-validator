@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [unreleased]
 
+## [2.1.0] - 2026-12-08
+
+### Added
+
+- New command `shader-validator.addVariantFromPosition`, also available from the editor context menu. It adds a variant for the function under the cursor, with the defines required to make that code active. If no function encloses the cursor, you are asked for an entry point.
+
+### Fixed
+
+- Go to definition returned the same location several times.
+- HLSL includes using angle brackets (`#include <file.hlsl>`) were not recognized when looking up the word under the cursor.
+
+### Changed
+
+- Using [shader-language-server v2.1.0](https://github.com/antaalt/shader-sense/releases/tag/v2.1.0) with the new `textDocument/requiredDefines` request and a few fixes.
+- Improved Marketplace listing: clearer display name and description, Linters and Formatters categories, more search keywords, and a reworked README.
+
+## [2.0.0] - 2026-11-26
+
 The extension now has full WGSL support through WESL, and the variant and dependency views are easier to use.
 
 ### Added
@@ -505,7 +523,9 @@ Initial release of this extension using [shader-language-server v0.0.1](https://
 
 
 <!-- Below are link for above changelog titles-->
-[unreleased]: https://github.com/antaalt/shader-validator/compare/v1.6.0...HEAD
+[unreleased]: https://github.com/antaalt/shader-validator/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/antaalt/shader-validator/compare/v2.0.0...v2.1.0
+[2.0.0]: https://github.com/antaalt/shader-validator/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/antaalt/shader-validator/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/antaalt/shader-validator/compare/v1.4.4...v1.5.0
 [1.4.4]: https://github.com/antaalt/shader-validator/compare/v1.4.3...v1.4.4
