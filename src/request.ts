@@ -1,6 +1,7 @@
 import {
     DocumentUri,
     ProtocolRequestType,
+    TextDocumentPositionParams,
     TextDocumentIdentifier, 
     TextDocumentRegistrationOptions,
 } from "vscode-languageclient";
@@ -76,6 +77,17 @@ export interface DependencyTreeNode {
 }
 
 export const dependencyTreeRequest = new ProtocolRequestType<DependencyTreeParams, DependencyTreeNode, never, void, DependencyTreeRegistrationOptions>('textDocument/dependencyTree');
+
+// Request to get the defines that must be set, with their value, for a position to be in active regions.
+export interface RequiredDefinesParams extends TextDocumentPositionParams {}
+export interface RequiredDefinesRegistrationOptions extends TextDocumentRegistrationOptions {}
+
+export interface RequiredDefine {
+    name: string,
+    value: string,
+}
+
+export const requiredDefinesRequest = new ProtocolRequestType<RequiredDefinesParams, RequiredDefine[], never, void, RequiredDefinesRegistrationOptions>('textDocument/requiredDefines');
 
 // Request to dump ast to log.
 export interface DumpAstParams extends TextDocumentIdentifier {}

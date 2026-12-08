@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { resolveVSCodeVariables, ShaderLanguageClient } from '../../client';
 import { deserializeShaderVariantNode, ShaderStage, ShaderVariant, ShaderVariantDatabase, ShaderVariantFile, ShaderVariantFolder, ShaderVariantNode, ShaderVariantRoot, UriMap } from './variant';
 import { ShaderVariantNotifier } from './shaderVariantNotifier';
-import { CompileShaderResult, decodeCompileShaderData, getCompiledShaderExtension, getCompiledShaderLanguage } from '../../request';
+import { CompileShaderResult, decodeCompileShaderData, getCompiledShaderExtension, getCompiledShaderLanguage, requiredDefinesRequest } from '../../request';
 import path from 'path';
 
 const shaderVariantTreeKey : string = 'shader-validator.shader-variant-tree-key';
@@ -193,6 +193,9 @@ export class ShaderVariantTreeDataProvider implements vscode.TreeDataProvider<Sh
                 }
             }
             this.save();
+        }));
+        context.subscriptions.push(vscode.commands.registerCommand("shader-validator.addVariantFromPosition", async () => {
+            await this.addVariantFromPosition(server);
         }));
         context.subscriptions.push(vscode.workspace.onDidRenameFiles(document => {
             for (const fileObj of document.files) {
@@ -830,6 +833,85 @@ export class ShaderVariantTreeDataProvider implements vscode.TreeDataProvider<Sh
                 this.updateTreeView();
             }
         }
+    }
+    // Ask the server which defines are needed to reach the code under the cursor, and add a variant
+    // with these defines, using the enclosing function as entry point.
+    private async addVariantFromPosition(server: ShaderLanguageClient) {
+        const editor = vscode.window.activeTextEditor;
+        if (!editor || !ShaderLanguageClient.isTextDocumentSupported(editor.document)) {
+            return;
+        }
+        const document = editor.document;
+        const position = editor.selection.active;
+        let requiredDefines;
+        try {
+            requiredDefines = await server.sendRequest(requiredDefinesRequest, {
+                textDocument: { uri: server.uriAsString(document.uri) },
+                position: { line: position.line, character: position.character },
+            });
+        } catch (error: any) {
+            const message = error instanceof Error ? error.message : `${error}`;
+            vscode.window.showErrorMessage(`Failed to get required defines: ${message}`);
+            return;
+        }
+        let entryPoint = await this.findEnclosingFunction(document.uri, position);
+        if (!entryPoint) {
+            const wordRange = document.getWordRangeAtPosition(position);
+            entryPoint = await vscode.window.showInputBox({
+                title: "Entry point",
+                value: wordRange ? document.getText(wordRange) : "main",
+                prompt: "No function found at this position. Select an entry point for your variant.",
+            });
+            if (!entryPoint) {
+                return;
+            }
+        }
+        const defines = requiredDefines.map(define => ({
+            kind: 'define' as const,
+            label: define.name,
+            value: define.value,
+        }));
+        await this.openOrAddVariant(document.uri, {
+            kind: 'variant',
+            uri: document.uri,
+            name: entryPoint,
+            isActive: true,
+            stage: {
+                kind: 'stage',
+                stage: ShaderStage.auto
+            },
+            defines: {
+                kind: 'defineList',
+                defines: defines,
+            },
+            includes: {
+                kind: 'includeList',
+                includes: []
+            },
+        });
+        this.save();
+        const summary = defines.length > 0
+            ? defines.map(define => `${define.label}=${define.value}`).join(', ')
+            : "no define";
+        vscode.window.showInformationMessage(`Added variant ${entryPoint} with ${summary}.`);
+    }
+    // Find the innermost function containing the position from document symbols.
+    private async findEnclosingFunction(uri: vscode.Uri, position: vscode.Position): Promise<string | undefined> {
+        const symbols = await vscode.commands.executeCommand<vscode.DocumentSymbol[] | undefined>("vscode.executeDocumentSymbolProvider", uri);
+        let functionName: string | undefined = undefined;
+        let children = symbols ?? [];
+        while (children.length > 0) {
+            const symbol = children.find(symbol => symbol.range.contains(position));
+            if (!symbol) {
+                break;
+            }
+            if (symbol.kind === vscode.SymbolKind.Function || symbol.kind === vscode.SymbolKind.Method) {
+                functionName = symbol.name;
+            }
+            // Symbol information do not have children.
+            children = symbol.children ?? [];
+        }
+        return functionName;
     }
     async promptEntryPoint() : Promise<string | undefined> {
         return await vscode.window.showInputBox({

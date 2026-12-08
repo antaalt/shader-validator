@@ -603,6 +603,12 @@
         "icon": "$(add)"
       },
       {
+        "command": "shader-validator.addVariantFromPosition",
+        "title": "Add shader variant from position",
+        "category": "Shader validator",
+        "icon": "$(add)"
+      },
+      {
         "command": "shader-validator.editMenu",
         "title": "Edit",
         "category": "Shader validator",
@@ -724,6 +730,13 @@
       }
     ],
     "menus": {
+      "editor/context": [
+        {
+          "command": "shader-validator.addVariantFromPosition",
+          "when": "editorLangId == hlsl || editorLangId == glsl || editorLangId == wgsl",
+          "group": "shader-validator@1"
+        }
+      ],
       "commandPalette": [
         {
           "command": "shader-validator.gotoShaderEntryPoint",
