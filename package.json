@@ -1,7 +1,7 @@
 {
   "name": "shader-validator",
   "displayName": "Shader validator for HLSL/GLSL/WGSL",
-  "description": "Real-time compiler errors (DXC, glslang, Naga), completion, go-to-definition, hover and syntax highlighting for HLSL, GLSL, WGSL/WESL",
+  "description": "Shader support with real-time compiler errors (DXC, glslang, Naga), completion, go-to-definition, hover and syntax highlighting for HLSL, GLSL, WGSL/WESL",
   "icon": "res/logo-shader-validator.png",
   "galleryBanner": {
     "color": "#9ad0ff",
