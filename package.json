@@ -1,7 +1,7 @@
 {
   "name": "shader-validator",
-  "displayName": "Shader validator",
-  "description": "HLSL / GLSL / WGSL language support for vscode",
+  "displayName": "Shader validator for HLSL/GLSL/WGSL",
+  "description": "Real-time compiler errors (DXC, glslang, Naga), completion, go-to-definition, hover and syntax highlighting for HLSL, GLSL, WGSL/WESL",
   "icon": "res/logo-shader-validator.png",
   "galleryBanner": {
     "color": "#9ad0ff",
@@ -10,6 +10,7 @@
   "version": "2.0.0",
   "server_version": "2.0.0",
   "publisher": "antaalt",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/antaalt/shader-validator"
@@ -17,18 +18,37 @@
   "sponsor": { 
     "url": "https://ko-fi.com/antaalt"
   },
+  "bugs": {
+    "url": "https://github.com/antaalt/shader-validator/issues"
+  },
   "engines": {
     "vscode": "^1.88.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Linters",
+    "Formatters"
   ],
   "keywords": [
     "hlsl",
     "glsl",
     "wgsl",
+    "wesl",
+    "dxc",
+    "naga",
+    "glslang",
+    "spirv",
+    "unreal",
+    "directx",
+    "vulkan",
+    "opengl",
+    "webgpu",
+    "bevy",
+    "gamedev",
+    "graphic",
     "shader",
-    "lsp"
+    "lsp",
+    "linter"
   ],
   "activationEvents": [
     "onLanguage:glsl",
