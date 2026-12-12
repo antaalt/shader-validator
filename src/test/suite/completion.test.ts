@@ -3,7 +3,7 @@ import * as assert from 'assert';
 // You can import and use all API from the 'vscode' module
 // as well as import your extension to test it
 import * as vscode from 'vscode';
-import { activate } from './utils';
+import { activate, openAndShowFile } from './utils';
 
 suite('Completion Test Suite', () => {
 	vscode.window.showInformationMessage('Start all completion tests.');
@@ -21,7 +21,7 @@ suite('Completion Test Suite', () => {
 				{ label: 'test', kind: vscode.CompletionItemKind.Function },
 				{ label: 'res', kind: vscode.CompletionItemKind.Variable },
 			]
-		}, true);
+		});
 	}).timeout(10000); // First test to run that start the server. Increase timeout to be sure its not timed out.
 
 	test('Complete HLSL code', async () => {
@@ -29,7 +29,7 @@ suite('Completion Test Suite', () => {
 		assert.ok(docUri.length > 0);
 		await testCompletion(docUri[0], new vscode.Position(0, 0), {
 			items: []
-		}, false);
+		});
 	}).timeout(5000);
 
 	test('Complete WGSL code', async () => {
@@ -37,17 +37,17 @@ suite('Completion Test Suite', () => {
 		assert.ok(docUri.length > 0);
 		await testCompletion(docUri[0], new vscode.Position(0, 0), {
 			items: []
-		}, false);
+		});
 	}).timeout(5000);
 });
 
 async function testCompletion(
 	docUri: vscode.Uri,
 	position: vscode.Position,
-	expectedCompletionList: vscode.CompletionList,
-	waitServer: boolean
+	expectedCompletionList: vscode.CompletionList
   ) {
-	let data = await activate(docUri, waitServer)!;
+	await activate()!;
+	await openAndShowFile(docUri);
   
 	// Executing the command `vscode.executeCompletionItemProvider` to simulate triggering completion
 	const actualCompletionList = (await vscode.commands.executeCommand(
@@ -63,6 +63,7 @@ async function testCompletion(
 			const actualLabel = actualItem.label as vscode.CompletionItemLabel;
 			return actualLabel.label === expectedItem.label && actualItem.kind === expectedItem.kind;
 		});
-		assert.notStrictEqual(item, undefined, `Failed to find symbol ${expectedItem.label}`);
+		const itemLabel = actualCompletionList.items.map((item) => item.label);
+		assert.notStrictEqual(item, undefined, `Failed to find completion symbols '${expectedItem.label}' for file ${docUri} in ${JSON.stringify(itemLabel)}`);
 	});
 }

@@ -8,10 +8,16 @@ on:
 # https://code.visualstudio.com/api/working-with-extensions/continuous-integration
 jobs:
   build:
+    # The nightly release is updated by build.yml on every commit, it must not be published to marketplaces.
+    if: ${{ github.event.release.tag_name != 'nightly' }}
+    # build.yml nightly job requires it, even if it is skipped on release.
+    permissions:
+      contents: write
     uses: ./.github/workflows/build.yml
     secrets: inherit # for GH_PAT
     with:
       prerelease: ${{ github.event.release.prerelease }}
+      is-deploying: true
 
   deploy:
     permissions: write-all
@@ -34,13 +40,13 @@ jobs:
     # Handle secrets: https://docs.github.com/fr/actions/security-guides/using-secrets-in-github-actions
     # Get tokens: https://code.visualstudio.com/api/working-with-extensions/publishing-extension#get-a-personal-access-token
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Download VSIX
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: shader-validator-${{ matrix.npm-target }}.vsix
       - name: Publish to Open VSX Registry
-        uses: HaaLeo/publish-vscode-extension@v1
+        uses: HaaLeo/publish-vscode-extension@v2
         id: publishToOpenVSX
         with:
           skipDuplicate: true # In case script is relaunched only for the second marketplace, fail silently this one
@@ -49,7 +55,7 @@ jobs:
           preRelease: ${{ github.event.release.prerelease }}
           # No need to specify target as we are publishing pre-packaged package.
       - name: Publish to Visual Studio Marketplace
-        uses: HaaLeo/publish-vscode-extension@v1
+        uses: HaaLeo/publish-vscode-extension@v2
         # Dont publish pre-release here, vscode marketplace dont support semver != major.minor.patch
         if: ${{ !github.event.release.prerelease }}
         with:

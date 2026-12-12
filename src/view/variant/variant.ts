@@ -51,9 +51,9 @@ export class UriMap<V> implements Iterable<[vscode.Uri, V]> {
         }
     }
 
-    *keys(): IterableIterator<string> {
-        for (const key of this._map.keys()) {
-            yield key;
+    *keys(): IterableIterator<vscode.Uri> {
+        for (const key of this._map.values()) {
+            yield key.uri;
         }
     }
     *values(): IterableIterator<V> {
@@ -63,17 +63,20 @@ export class UriMap<V> implements Iterable<[vscode.Uri, V]> {
     }
 }
 
-function resolveUserPath(inputPath: string): string | undefined {
+function resolveUserUri(inputPath: string): vscode.Uri | undefined {
+    // An absolute path can only ever refer to the local file system.
     if (path.isAbsolute(inputPath)) {
-        return path.normalize(inputPath).replace("\\", "/");
+        return vscode.Uri.file(inputPath);
     }
+    // Resolve relatively to the workspace folder uri instead of its fsPath, so that its scheme
+    // is preserved. On the web there is no file system behind the workspace (vscode.dev,
+    // github.dev...), its fsPath is meaningless & path.resolve would fall back on process.cwd(),
+    // which does not exist there.
     if (vscode.workspace.workspaceFolders) {
         for (let workspaceRoot of vscode.workspace.workspaceFolders) {
             // TODO: What if not found ? Check other workspaces ?
-            return path.resolve(workspaceRoot.uri.fsPath, inputPath).replace("\\", "/");
+            return vscode.Uri.joinPath(workspaceRoot.uri, inputPath);
         }
-    } else {
-        return undefined;
     }
     return undefined;
 }
@@ -98,15 +101,15 @@ function deserializeShaderVariant(data: any, uri: vscode.Uri): ShaderVariant {
         throw new SyntaxError(`variant include ${data["includes"]} is not an include`);
     }
     return {
-        'kind': 'variant',
-        'uri': uri,
-        'name': data["name"] as string,
-        'isActive': false,
-        'stage': {
-            'kind': 'stage',
-            'stage': ShaderStage[data["stage"] as keyof typeof ShaderStage] 
-        } as ShaderVariantStage,
-        'defines': {
+        kind: 'variant',
+        uri: uri,
+        name: data["name"] as string,
+        isActive: false,
+        stage: {
+            kind: 'stage',
+            stage: ShaderStage[data["stage"] as keyof typeof ShaderStage] 
+        },
+        defines: {
             kind: 'defineList',
             defines: Object.entries(data["defines"]).map(e => {
                 if (typeof e[0] !== 'string') {
@@ -119,10 +122,10 @@ function deserializeShaderVariant(data: any, uri: vscode.Uri): ShaderVariant {
                     kind: 'define',
                     label: e[0] as string,
                     value: e[1] as string
-                } as ShaderVariantDefine
+                }
             }),
-        } as ShaderVariantDefineList,
-        'includes': {
+        },
+        includes: {
             kind: 'includeList',
             includes: data["includes"].map(e => {
                 if (typeof e !== 'string') {
@@ -131,10 +134,10 @@ function deserializeShaderVariant(data: any, uri: vscode.Uri): ShaderVariant {
                 return {
                     kind: 'include',
                     include: e as string,
-                } as ShaderVariantInclude
+                }
             }),
-        } as ShaderVariantIncludeList,
-    } as ShaderVariant;
+        },
+    };
 }
 function deserializeShaderVariantFile(data: any): ShaderVariantFile {
     if (typeof data !== 'object') {
@@ -143,12 +146,13 @@ function deserializeShaderVariantFile(data: any): ShaderVariantFile {
     if (typeof data["uri"] !== 'string') {
         throw new SyntaxError(`variant uri ${data["uri"]} is not a string`);
     }
-    let uri = vscode.Uri.file(resolveUserPath(data["uri"]) || data["uri"]);
+    let uri = resolveUserUri(data["uri"]) || vscode.Uri.file(data["uri"]);
     return {
-        'kind': 'file',
-        'uri': uri,
-        'variants': data["variants"].map((e: any) => deserializeShaderVariant(e, uri))
-    } as ShaderVariantFile;
+        kind: 'file',
+        uri: uri,
+        database: true,
+        variants: data["variants"].map((e: any) => deserializeShaderVariant(e, uri))
+    };
 }
 /**
  * Converts a JavaScript Object Notation (JSON) string into a ShaderVariantNode.
@@ -225,9 +229,18 @@ export type ShaderVariantFile = {
     kind: 'file',
     // These are currently generated at runtime, so can't get parents easily...
     //parent: ShaderVariantRoot | ShaderVariantDatabase,
+    database: boolean, // Coming from database or not
     uri: vscode.Uri,
     variants: ShaderVariant[],
 };
+// Only generated when viewing variants as a tree, to group files by their folder.
+export type ShaderVariantFolder = {
+    kind: 'folder',
+    uri: vscode.Uri,
+    label: string, // Can hold multiple path segments when folders only hold a single folder.
+    children: (ShaderVariantFolder | ShaderVariantFile)[],
+};
+
 export type ShaderVariantRoot = {
     kind: 'root'
     label: string,
@@ -241,4 +254,4 @@ export type ShaderVariantDatabase = {
     files: ShaderVariantFile[],
 };
 
-export type ShaderVariantNode = ShaderVariant | ShaderVariantFile | ShaderVariantDefineList | ShaderVariantIncludeList | ShaderVariantDefine | ShaderVariantInclude | ShaderVariantStage | ShaderVariantRoot | ShaderVariantDatabase;
+export type ShaderVariantNode = ShaderVariant | ShaderVariantFile | ShaderVariantFolder | ShaderVariantDefineList | ShaderVariantIncludeList | ShaderVariantDefine | ShaderVariantInclude | ShaderVariantStage | ShaderVariantRoot | ShaderVariantDatabase;

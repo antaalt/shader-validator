@@ -25,6 +25,7 @@ import {
     ProtocolNotificationType,
     ProvideDocumentSymbolsSignature,
     RequestType,
+    ResponseError,
     ServerOptions,
     Trace,
     TransportKind
@@ -57,20 +58,38 @@ function getVsCodeConfigAsPlainObject(config: vscode.WorkspaceConfiguration): an
 function resolveConfigurationVSCodeVariables(config: any): any {
     console.debug("initial configuration", config);
     // Only solve them for path variables.
-    let resolvedConfigObject = config;
-    resolvedConfigObject["includes"] = config["includes"].map((include: string) => {
+    // Copy the config instead of aliasing it, else writing a resolved entry clears the one we are still reading from.
+    let resolvedConfigObject = { ...config };
+    resolvedConfigObject["includes"] = (config["includes"] ?? []).map((include: string) => {
         return resolveVSCodeVariables(include);
     });
-    resolvedConfigObject["glsl"] = config["glsl"];
-    Object.entries(config["glsl"]).forEach(([key, value]) => {
-        resolvedConfigObject["glsl"][key] = (key == "preamble") ? resolveVSCodeVariables(value as string) : value;
-    });
+    resolvedConfigObject["glsl"] = Object.fromEntries(
+        Object.entries(config["glsl"] ?? {}).map(([key, value]) => {
+            return [key, (key == "preamble") ? resolveVSCodeVariables(value as string) : value];
+        })
+    );
+    resolvedConfigObject["wgsl"] = Object.fromEntries(
+        Object.entries(config["wgsl"] ?? {}).map(([key, value]) => {
+            if (key == "packageRoot") {
+                return [key, resolveVSCodeVariables(value as string)];
+            } else if (key == "packages") {
+                return [key, Object.fromEntries(
+                    Object.entries(value ?? {}).map(([name, path]) => {
+                        return [name, resolveVSCodeVariables(path as string)];
+                    })
+                )];
+            } else {
+                return [key, value];
+            }
+        })
+    );
     resolvedConfigObject["configOverride"] = resolveVSCodeVariables(config["configOverride"]);
     resolvedConfigObject["serverPath"] = resolveVSCodeVariables(config["serverPath"]);
-    resolvedConfigObject["pathRemapping"] = {};
-    Object.entries(config["pathRemapping"]).forEach(([key, value]) => {
-        resolvedConfigObject["pathRemapping"][key] = resolveVSCodeVariables(value as string);
-    });
+    resolvedConfigObject["pathRemapping"] = Object.fromEntries(
+        Object.entries(config["pathRemapping"] ?? {}).map(([key, value]) => {
+            return [key, resolveVSCodeVariables(value as string)];
+        })
+    );
     console.debug("resolved configuration", resolvedConfigObject);
     return resolvedConfigObject;
 }
@@ -94,15 +113,17 @@ export function resolveVSCodeVariables(content: string) : string {
             if (typeof substitution === "string") {
                 return substitution;
             }
-        }
-        if (variable === "userHome") {
+        } else if (variable === "userHome") {
             return os.homedir();
-        }
-        if (variable === "workspaceFolder") {
-            if (vscode.workspace.workspaceFolders) {
+        } else if (variable === "workspaceFolder") {
+            // TODO: This fail on wasi somehow (return /\\/myfile.glsl, workspace not part of workspaceFolders somehow...)
+            let folders = vscode.workspace.workspaceFolders;
+            if (folders !== undefined && folders.length > 0) {
                 // Pick first workspace and ignores others.
-                return vscode.workspace.workspaceFolders[0].uri.fsPath;
+                return folders[0].uri.fsPath;
             }
+        } else {
+            console.warn(`Cannot resolve vs code variable ${variable} in ${content}.`);
         }
         // All others variable are relative to currently opened file and will be a pain to implement so ignoring them for now.
         return "";
@@ -110,6 +131,63 @@ export function resolveVSCodeVariables(content: string) : string {
 }
 function getChannelName(): string {
     return 'Shader language Server';
+}
+
+// An output channel content cannot be read back through the vscode API.
+// So mirror it to the console when running tests, where it gets forwarded to the terminal running the suite.
+class ConsoleTeeOutputChannel implements vscode.OutputChannel {
+    private inner: vscode.OutputChannel;
+    private disposed: boolean = false;
+    constructor(inner: vscode.OutputChannel) {
+        this.inner = inner;
+    }
+    get name(): string {
+        return this.inner.name;
+    }
+    append(value: string): void {
+        console.log(value);
+        if (!this.disposed) {
+            this.inner.append(value);
+        }
+    }
+    appendLine(value: string): void {
+        console.log(value);
+        if (!this.disposed) {
+            this.inner.appendLine(value);
+        }
+    }
+    replace(value: string): void {
+        console.log(value);
+        if (!this.disposed) {
+            this.inner.replace(value);
+        }
+    }
+    clear(): void {
+        if (!this.disposed) {
+            this.inner.clear();
+        }
+    }
+    show(column?: vscode.ViewColumn | boolean, preserveFocus?: boolean): void {
+        if (!this.disposed) {
+            this.inner.show(column as vscode.ViewColumn, preserveFocus);
+        }
+    }
+    hide(): void {
+        if (!this.disposed) {
+            this.inner.hide();
+        }
+    }
+    dispose(): void {
+        if (!this.disposed) {
+            this.disposed = true;
+            this.inner.dispose();
+        }
+    }
+}
+
+function createServerOutputChannel(extensionMode: vscode.ExtensionMode) : vscode.OutputChannel {
+    const channel = vscode.window.createOutputChannel(getChannelName());
+    return extensionMode === vscode.ExtensionMode.Test ? new ConsoleTeeOutputChannel(channel) : channel;
 }
 
 export class ServerVersion {
@@ -121,10 +199,11 @@ export class ServerVersion {
     constructor(extensionUri: vscode.Uri) {
         this.platform = ServerVersion.getServerPlatform();
         let userServerPathAndVersion = ServerVersion.getUserServerPathAndVersion(this.platform);
+        let folders = vscode.workspace.workspaceFolders;
         if (userServerPathAndVersion) {
             this.version = userServerPathAndVersion[1];
             this.path = ServerVersion.getPlatformBinaryUri(extensionUri, userServerPathAndVersion[0], this.platform);
-            this.cwd = vscode.workspace.workspaceFolders ? vscode.workspace.workspaceFolders[0].uri : ServerVersion.getPlatformBinaryDirectoryPath(extensionUri, userServerPathAndVersion[0], this.platform);
+            this.cwd = (folders !== undefined && folders.length > 0) ? folders[0].uri : ServerVersion.getPlatformBinaryDirectoryPath(extensionUri, userServerPathAndVersion[0], this.platform);
             if (!this.isValidVersion()) {
                 vscode.window.showWarningMessage(`${this.version} is not compatible with this extension (Expecting ${ServerVersion.getBundledVersion()}). Server may crash or behave weirdly.`);
             }
@@ -133,7 +212,7 @@ export class ServerVersion {
             console.info(`No server path found. Using bundled server.`);
             this.version = ServerVersion.getBundledVersion();
             this.path = ServerVersion.getPlatformBinaryUri(extensionUri, null, this.platform);
-            this.cwd = vscode.workspace.workspaceFolders ? vscode.workspace.workspaceFolders[0].uri : ServerVersion.getPlatformBinaryDirectoryPath(extensionUri, null, this.platform);
+            this.cwd = (folders !== undefined && folders.length > 0) ? folders[0].uri : ServerVersion.getPlatformBinaryDirectoryPath(extensionUri, null, this.platform);
         }
     }
     private static getUserServerPathAndVersion(platform: ServerPlatform) : [string, string] | null {
@@ -258,10 +337,13 @@ function getMiddleware() : Middleware {
                 // Here we resolve vscode variables ourselves as there is no API for this.
                 // see https://github.com/microsoft/vscode/issues/140056
                 let result = await next(params, token);
-                let resultArray = result as any[];
-                let config = resultArray[0];
-                let resolvedConfig = resolveConfigurationVSCodeVariables(config);
-                return [resolvedConfig];
+                if (result instanceof ResponseError) {
+                    console.error(`Error when requesting workspace configuration: ${result.message}`);
+                    return result;
+                } else {
+                    let resultArray = result as any[];
+                    return resultArray.map(config => resolveConfigurationVSCodeVariables(config));
+                }
             }
         }
     };
@@ -289,11 +371,13 @@ export class ShaderLanguageClient {
     private serverVersion: ServerVersion;
     private serverStatus: ServerStatus = ServerStatus.stopped;
     private statusChangedCallback: (status: ServerStatus) => void;
+    private static isWebTest: boolean;
 
     constructor(context: vscode.ExtensionContext) {
         this.statusChangedCallback = (status) => {};
         this.serverVersion = new ServerVersion(context.extensionUri);
         this.errorHandler = new ShaderErrorHandler(this);
+        ShaderLanguageClient.isWebTest = isRunningOnWeb() && context.extensionMode === vscode.ExtensionMode.Test;
     }
 
     onStatusChanged(statusChangedCallback: (status: ServerStatus) => void) {
@@ -310,7 +394,7 @@ export class ShaderLanguageClient {
             case Trace.Verbose:
             case Trace.Compact:
             case Trace.Messages:
-                this.channel = vscode.window.createOutputChannel(getChannelName());
+                this.channel = createServerOutputChannel(context.extensionMode);
                 // Make logs display conveniently when in debug.
                 if (context.extensionMode === vscode.ExtensionMode.Development) {
                     this.channel.show();
@@ -397,6 +481,13 @@ export class ShaderLanguageClient {
             default: return false;
         }
     }
+    static isTextDocumentSupported(textDocument: vscode.TextDocument): boolean {
+        return this.isUriSupported(textDocument.uri) && this.isEnabledLangId(textDocument.languageId);
+    }
+    static isUriSupported(uri: vscode.Uri): boolean {
+        // On web test, vscode uses custom uri scheme
+        return uri.scheme == "file" || ShaderLanguageClient.isWebTest;
+    }
     static getTraceLevel(): Trace {
         let levelString = vscode.workspace.getConfiguration("shader-validator").get<string>("trace.server")!;
         return Trace.fromString(levelString);
@@ -416,7 +507,12 @@ export class ShaderLanguageClient {
         let documentSelector = [];
         for (var langId of ShaderLanguageClient.getSupportedLangId()) {
             if (ShaderLanguageClient.isEnabledLangId(langId)) {
-                documentSelector.push({ scheme: 'file', language: langId });
+                documentSelector.push({ 
+                    language: langId,
+                    // shader-language-server does not support non file scheme (this include untitled file scheme.)
+                    // On web test, custom scheme are used (vscode-test-web), so ignore in test.
+                    scheme: ShaderLanguageClient.isWebTest ? undefined : 'file',
+                });
             }
         }
         const clientOptions: LanguageClientOptions = {
@@ -457,7 +553,7 @@ export class ShaderLanguageClient {
         };
         const env = (trace === "verbose") ? {
             ...defaultEnv,
-            "RUST_BACKTRACE": "1", // eslint-disable-line 
+            "RUST_BACKTRACE": "full", // eslint-disable-line 
             "RUST_LOG": "shader_language_server=trace,shader_sense=trace", // eslint-disable-line @typescript-eslint/naming-convention
         } : (trace === "messages") ? {
             ...defaultEnv,
@@ -500,6 +596,37 @@ export class ShaderLanguageClient {
         });
     }
     private async createLanguageClientWASI(context: vscode.ExtensionContext) : Promise<LanguageClient | null> {
+        // Request user to install the WASI runner if not installed.
+        const msWasmWasiCoreName = 'ms-vscode.wasm-wasi-core';
+        const msWasmWasiCore = vscode.extensions.getExtension(msWasmWasiCoreName);
+        if (msWasmWasiCore === undefined) {
+            const message = 'It is required to install Microsoft WASM WASI core extension for running the shader validator server on wasi. Do you want to install it now?';
+            const choice = await vscode.window.showInformationMessage(message, 'Install', 'Not now');
+            if (choice === 'Install') {
+                // Wait for extension to be correctly installed.
+                let installed = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification },
+                    (progress) => {
+                        progress.report({ message: "Installing Microsoft WASM wasi core extension" });
+                        return vscode.commands.executeCommand("workbench.extensions.installExtension", msWasmWasiCoreName);
+                    },
+                ).then(_success => {
+                    console.assert(vscode.extensions.getExtension(msWasmWasiCoreName) !== undefined, "Failed to load WASM wasi core.");
+                    vscode.window.showInformationMessage("Microsoft WASM wasi core extension installed with success !");
+                    return true;
+                }, failure => {
+                    console.error("Failed to install ms-vscode.wasm-wasi-core: ", failure);
+                    vscode.window.showErrorMessage(`Failed to install Microsoft WASM wasi core. You will have to install ms-vscode.wasm-wasi-core yourself through the extensions tab.`);
+                    return false;
+                });
+                if (!installed) {
+                    return null; // Extension dependency failed to install.
+                }
+            } else {
+                vscode.window.showErrorMessage("Extension shader-validator failed to install dependencies. It will not launch the shader language server.");
+                return null; // Extension failed to launch.
+            }
+        }
+
         // Load the WASM API
         const wasm: Wasm = await Wasm.load();
 
@@ -525,9 +652,11 @@ export class ShaderLanguageClient {
                 trace: trace === "verbose" || trace === "messages",
             };
             // Memory options required by wasm32-wasip1-threads target
+            // Must match --initial-memory & --max-memory link args of shader-sense .cargo/config.toml (in 64KB pages).
+            // glslang has a huge memory footprint due to pools and throws bad_alloc with less than that.
             const memory : WebAssembly.MemoryDescriptor = {
-                initial: 200, 
-                maximum: 1024, // Big enough to handle glslang heavy RAM usage.
+                initial: 200,
+                maximum: 4096,
                 shared: true
             };
 

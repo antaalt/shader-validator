@@ -5,9 +5,16 @@ on:
       branches: [ "main" ]
     pull_request:
       branches: [ "main" ]
+    # Sent by shader-sense once its main build succeeds and its nightly release is updated.
+    repository_dispatch:
+      types: [ shader-sense-build ]
     workflow_call:
       inputs:
         prerelease:
+          required: false
+          type: boolean
+          default: false
+        is-deploying:
           required: false
           type: boolean
           default: false
@@ -54,11 +61,14 @@ jobs:
           - os: ubuntu-latest
             npm-target: wasi
             rust-target: wasm32-wasip1-threads
+          - os: ubuntu-latest
+            npm-target: web
+            rust-target: wasm32-wasip1-threads
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
       - name: Install dependencies
@@ -72,35 +82,41 @@ jobs:
           file_path: "package.json"
       - name: Display requested server version
         run: echo '${{ steps.package_json.outputs.server_version }}'
+      # Releases use the server version requested by package.json, else the nightly release which shader-sense
+      # updates on every commit of main, and which is up to date when shader-sense triggers this workflow.
       - name: Download native shader language server.
-        uses: robinraju/release-downloader@v1.11
-        if: ${{ matrix.npm-target != 'wasi' }}
+        uses: robinraju/release-downloader@v1.13
+        if: ${{ matrix.npm-target != 'wasi' && matrix.npm-target != 'web' }}
         with:
           repository: 'antaalt/shader-sense'
-          tag: ${{ format('v{0}', steps.package_json.outputs.server_version) }}
+          tag: ${{ inputs.is-deploying && format('v{0}', steps.package_json.outputs.server_version) || 'nightly' }}
           fileName: 'shader-language-server-${{ matrix.rust-target }}.zip'
       - name: Download wasi shader language server.
-        uses: robinraju/release-downloader@v1.11
+        uses: robinraju/release-downloader@v1.13
         with:
           repository: 'antaalt/shader-sense'
-          tag: ${{ format('v{0}', steps.package_json.outputs.server_version) }}
+          tag: ${{ inputs.is-deploying && format('v{0}', steps.package_json.outputs.server_version) || 'nightly' }}
           fileName: 'shader-language-server-wasm32-wasip1-threads.zip'
       - name: Create bin folder
-        run: mkdir ./bin
+        run: mkdir -p ./bin
       - name: Copy native binary to bin
-        if: ${{ matrix.npm-target != 'wasi' }}
+        if: ${{ matrix.npm-target != 'wasi' && matrix.npm-target != 'web' }}
         run: mkdir ./bin/${{ matrix.npm-target }} && unzip shader-language-server-${{ matrix.rust-target }}.zip -d ./bin/${{ matrix.npm-target }} && rm ./shader-language-server-${{ matrix.rust-target }}.zip
       - name: Copy wasi binary to bin
         run: mkdir ./bin/wasi && unzip shader-language-server-wasm32-wasip1-threads.zip -d ./bin/wasi && rm ./shader-language-server-wasm32-wasip1-threads.zip
       - name: Mark server as executable on Linux and MacOS
         # https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#runner-context
-        if: (runner.os == 'Linux' || runner.os == 'macOS') && matrix.npm-target != 'wasi'
+        if: (runner.os == 'Linux' || runner.os == 'macOS') && matrix.npm-target != 'wasi' && matrix.npm-target != 'web'
         run: chmod +x ./bin/${{ matrix.npm-target }}/shader-language-server
       - name: Get server version
         run: ./bin/${{ matrix.npm-target }}/shader-language-server${{ env.EXTENSION }} --version
-        if: ${{ matrix.npm-target != 'wasi' }}
+        if: ${{ matrix.npm-target != 'wasi' && matrix.npm-target != 'web' }}
         env:
           EXTENSION: ${{ runner.os == 'Windows' && '.exe' || '' }}
+      # https://stevefenton.co.uk/blog/2025/09/playwright-insteall-github-actions/
+      - name: Install browser for web test
+        if: ${{ matrix.npm-target == 'web' }}
+        run: npx playwright install chromium
       # VScode need a framebuffer to run test on bash. So create one.
       - name: Create framebuffer to run test on Linux and MacOS
         if: runner.os == 'Linux' || runner.os == 'macOS'
@@ -110,11 +126,15 @@ jobs:
         run: xvfb-run --auto-servernum npm test
         env:
           USE_WASI_SERVER: ${{ matrix.npm-target == 'wasi' && 'true' || 'false' }}
+          SHOW_SERVER_LOGS: 'true'
+          TEST_IN_BROWSER: ${{ matrix.npm-target == 'web' && 'true' || 'false' }}
       - name: Test extension on Windows
         if: runner.os == 'Windows'
         run: npm test
         env:
           USE_WASI_SERVER: ${{ matrix.npm-target == 'wasi' && 'true' || 'false' }}
+          SHOW_SERVER_LOGS: 'true'
+          TEST_IN_BROWSER: ${{ matrix.npm-target == 'web' && 'true' || 'false' }}
       # The wasi extension only have the wasi server, while the native have both wasi and native (for fallback reason if native does not work)
       - name: Package wasi only extension
         if: ${{ matrix.npm-target == 'wasi' }}
@@ -124,7 +144,40 @@ jobs:
         run: vsce package ${{ inputs.prerelease && '--pre-release' || '' }} --target ${{ matrix.npm-target }} --out shader-validator-${{ matrix.npm-target }}.vsix
           
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: shader-validator-${{ matrix.npm-target }}.vsix
           path: shader-validator-${{ matrix.npm-target }}.vsix
+
+  # Upload the extensions of every commit on main to the nightly release, which must already exist.
+  # Also runs when shader-sense updates its own nightly release, so that it ships the latest server.
+  nightly:
+    needs: build
+    # Only for main, not for pull requests nor releases, which reuse this workflow through deploy.
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'repository_dispatch' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Avoid two runs uploading at the same time, leaving a mix of both in the release.
+    concurrency:
+      group: nightly
+      cancel-in-progress: false
+    steps:
+      - name: Download extensions
+        uses: actions/download-artifact@v8
+        with:
+          pattern: shader-validator-*.vsix
+          merge-multiple: true
+          path: ./extensions
+      - name: Upload extensions to nightly release
+        # Clobber to overwrite previous assets, as the nightly release is reused for every commit.
+        run: gh release upload nightly ./extensions/*.vsix --clobber --repo ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Update nightly release notes
+        run: |
+          gh release edit nightly --repo ${{ github.repository }} --notes "Nightly build of commit ${{ github.sha }} from main, with shader-sense server ${SERVER_COMMIT}. Built by run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Sent by shader-sense when it triggers this build, else the server is its latest nightly at build time.
+          SERVER_COMMIT: ${{ github.event.client_payload.sha && format('from commit {0}', github.event.client_payload.sha) || 'from latest nightly' }}

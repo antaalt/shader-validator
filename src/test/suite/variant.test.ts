@@ -1,17 +1,27 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import { activate } from './utils';
+import { activate, openAndShowFile, testDiagnostic, testHasDocumentSymbol } from './utils';
 
 suite('Server variant Test Suite', () => {
-    /*test('Check variant config', async () => {
+    vscode.window.showInformationMessage('Start all variant tests.');
+    suiteTeardown(async () => {
+        // Remove variant for next test.
+        await vscode.commands.executeCommand(
+            'shader-validator.disableActiveShaderVariant'
+        );
+        vscode.window.showInformationMessage('All variant tests done!');
+    });
+    test('Check variant config', async () => {
         const docUri = await vscode.workspace.findFiles("test.variant.hlsl");
         assert.ok(docUri.length > 0);
-        let data = await activate(docUri[0], true)!;
+        await activate()!;
         // Load database
         const configUri = await vscode.workspace.findFiles("variant.config.json");
+        assert.ok(configUri.length > 0);
         await vscode.commands.executeCommand("shader-validator.loadVariantDatabaseFromUri", configUri[0]);
-        // Check no diagnostics
-        let diagnostics = vscode.languages.getDiagnostics(docUri[0]);
-        assert.ok(diagnostics.length === 0, "Diagnostic is not empty: " + JSON.stringify(diagnostics));
-    }).timeout(10000); // First test to run that start the server. Increase timeout to be sure its not timed out.*/
+        // Validate file
+        await openAndShowFile(docUri[0]);
+        await testDiagnostic(docUri[0], false);
+        await testHasDocumentSymbol(docUri[0], "mainOk");
+    }).timeout(10000); // First test to run that start the server. Increase timeout to be sure its not timed out.
 });

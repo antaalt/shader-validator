@@ -88,7 +88,7 @@
                 {
                     "comment": "attribute declaration",
                     "name": "constant.language.attribute.hlsl",
-                    "match": "\\[(?i:domain|earlydepthstencil|instance|maxtessfactor|numthreads|outputcontrolpoints|outputtopology|partitioning|patchconstantfunc|flatten|branch|loop|unroll|fastopt|allow_uav_condition|forcecase|call|clipplanes|maxvertexcount|noinline|unknown|rootsignature|raypayload|shader)(\\(.*\\))?\\]"
+                    "match": "\\[\\s*(?i:domain|earlydepthstencil|instance|maxtessfactor|numthreads|outputcontrolpoints|outputtopology|partitioning|patchconstantfunc|flatten|branch|loop|unroll|fastopt|allow_uav_condition|forcecase|call|clipplanes|maxvertexcount|noinline|unknown|rootsignature|raypayload|shader)(\\(.*\\))?\\s*\\]"
                 }
             ]
         },
@@ -550,12 +550,12 @@
                 {
                     "comment": "preprocessor",
                     "name": "keyword.preprocessor.hlsl",
-                    "match": "^\\s*#\\s*(if|elif|else|endif|ifdef|ifndef|undef|include|line|error|warning|pragma|INF)\\s+([\\w\\(\\)]+)?",
+                    "match": "^\\s*#\\s*(elif|else|endif|ifdef|ifndef|if|undef|include|line|error|warning|pragma|INF)(\\s+([\\w\\(\\)]+))?",
                     "captures": {
                         "1": {
                             "name": "keyword.other.preprocessor.hlsl"
                         },
-                        "2": {
+                        "3": {
                             "name": "variable.other.hlsl",
                             "patterns": [
                                 {
@@ -601,7 +601,7 @@
                 {
                     "comment": "define preprocessor",
                     "name": "keyword.preprocessor.hlsl",
-                    "match": "^\\s*#\\s*(define)\\s+(\\w+)(\\s*\\(\\s*[\\w\\,\\s]+\\s*\\))?\\s+(.*)?",
+                    "match": "^\\s*#\\s*(define)\\s+(\\w+)(\\s*\\(\\s*[\\w\\,\\s]*\\s*\\))?\\s+(.*)?",
                     "captures": {
                         "1": {
                             "name": "keyword.preprocessor.hlsl"

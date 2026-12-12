@@ -1,34 +1,56 @@
 {
   "name": "shader-validator",
-  "displayName": "Shader validator",
-  "description": "HLSL / GLSL / WGSL language support for vscode",
+  "displayName": "Shader validator for HLSL/GLSL/WGSL",
+  "description": "Shader support with real-time compiler errors (DXC, glslang, Naga), completion, go-to-definition, hover and syntax highlighting for HLSL, GLSL, WGSL/WESL",
   "icon": "res/logo-shader-validator.png",
   "galleryBanner": {
     "color": "#9ad0ff",
     "theme": "light"
   },
-  "version": "1.4.2",
-  "server_version": "1.4.1",
+  "version": "2.1.0",
+  "server_version": "2.1.0",
   "publisher": "antaalt",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/antaalt/shader-validator"
+  },
+  "sponsor": { 
+    "url": "https://ko-fi.com/antaalt"
+  },
+  "bugs": {
+    "url": "https://github.com/antaalt/shader-validator/issues"
   },
   "engines": {
     "vscode": "^1.88.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Linters",
+    "Formatters"
   ],
   "keywords": [
-    "shader",
-    "lsp",
     "hlsl",
     "glsl",
-    "wgsl"
+    "wgsl",
+    "wesl",
+    "dxc",
+    "naga",
+    "glslang",
+    "spirv",
+    "unreal",
+    "directx",
+    "vulkan",
+    "opengl",
+    "webgpu",
+    "bevy",
+    "gamedev",
+    "graphic",
+    "shader",
+    "lsp",
+    "linter"
   ],
   "activationEvents": [
-    "onCommand:shader-validator.validateFile",
     "onLanguage:glsl",
     "onLanguage:wgsl",
     "onLanguage:hlsl"
@@ -75,7 +97,8 @@
       {
         "id": "wgsl",
         "extensions": [
-          ".wgsl"
+          ".wgsl",
+          ".wesl"
         ],
         "icon": {
           "light": "./res/icons/wgsl-icon.svg",
@@ -93,6 +116,27 @@
           "dark": "./res/icons/slang-icon.svg"
         },
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "spirv",
+        "extensions": [
+          ".spirv",
+          ".spv"
+        ],
+        "icon": {
+          "light": "./res/icons/spirv-icon.svg",
+          "dark": "./res/icons/spirv-icon.svg"
+        }
+      },
+      {
+        "id": "dxil",
+        "extensions": [
+          ".dxil"
+        ],
+        "icon": {
+          "light": "./res/icons/dxil-icon.svg",
+          "dark": "./res/icons/dxil-icon.svg"
+        }
       }
     ],
     "grammars": [
@@ -109,12 +153,22 @@
       {
         "language": "wgsl",
         "scopeName": "source.wgsl",
-        "path": "./syntaxes/wgsl.tmLanguage.json"
+        "path": "./syntaxes/wesl.tmLanguage.json"
       },
       {
         "language": "slang",
         "scopeName": "source.slang",
         "path": "./syntaxes/slang.tmLanguage.json"
+      },
+      {
+        "language": "spirv",
+        "scopeName": "source.spirv",
+        "path": "./syntaxes/spirv.tmLanguage.json"
+      },
+      {
+        "language": "dxil",
+        "scopeName": "source.dxil",
+        "path": "./syntaxes/dxil.tmLanguage.json"
       }
     ],
     "configuration": [
@@ -297,6 +351,11 @@
             "description": "Use the wasi server instead of the native server. Only working for platform where DXC is available.",
             "type": "boolean",
             "default": false
+          },
+          "shader-validator.validateConfig": {
+            "description": "Validate user config and display errors if configuration is invalid.",
+            "type": "boolean",
+            "default": true
           }
         }
       },
@@ -361,6 +420,11 @@
             "type": "boolean",
             "description": "Allow spirv syntax in shader code.",
             "default": false
+          },
+          "shader-validator.hlsl.preamble": {
+            "type": "string",
+            "description": "Specify a path to a file containing a preamble for all HLSL files.",
+            "default": ""
           }
         }
       },
@@ -422,6 +486,36 @@
               "Spirv 1.5",
               "Spirv 1.6"
             ]
+          },
+          "shader-validator.glsl.version.version": {
+            "description": "Version used when overriding GLSL version. Leave empty to rely on the #version directive of the shader.",
+            "type": [
+              "number",
+              "null"
+            ],
+            "default": null
+          },
+          "shader-validator.glsl.version.profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Profile used when overriding GLSL version. Ignored if no version is set.",
+            "default": null,
+            "enum": [
+              null,
+              "None",
+              "Core",
+              "Compatibility",
+              "Es"
+            ],
+            "enumItemLabels": [
+              "Default (Core)",
+              "None",
+              "Core",
+              "Compatibility",
+              "Es"
+            ]
           }
         }
       },
@@ -432,6 +526,18 @@
             "description": "Enable WGSL support for language server.",
             "type": "boolean",
             "default": true
+          },
+          "shader-validator.wgsl.packageRoot": {
+            "description": "Root directory of the WESL package, used to resolve `package::` imports. Default to the directory of the validated file if empty.",
+            "type": "string",
+            "default": ""
+          },
+          "shader-validator.wgsl.packages": {
+            "description": "Root directory of external WESL packages, used to resolve `name::` imports. Key is the package name, value is the path to its root directory.",
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },
@@ -493,12 +599,6 @@
         "icon": "$(debug-restart)"
       },
       {
-        "command": "shader-validator.validateFile",
-        "title": "Validate file",
-        "category": "Shader validator",
-        "icon": "$(check)"
-      },
-      {
         "command": "shader-validator.dumpAst",
         "title": "Dump ast for debug",
         "category": "Shader validator",
@@ -518,6 +618,18 @@
         "enablement": "view == shader-validator-variants"
       },
       {
+        "command": "shader-validator.addShaderVariant",
+        "title": "Add a shader variant",
+        "category": "Shader validator",
+        "icon": "$(add)"
+      },
+      {
+        "command": "shader-validator.disableActiveShaderVariant",
+        "title": "Disable active shader variant",
+        "category": "Shader validator",
+        "icon": "$(trash)"
+      },
+      {
         "command": "shader-validator.loadVariantDatabase",
         "title": "Load variant database",
         "category": "Shader validator",
@@ -533,6 +645,12 @@
       {
         "command": "shader-validator.addCurrentFileVariant",
         "title": "Add a shader variant for current file",
+        "category": "Shader validator",
+        "icon": "$(add)"
+      },
+      {
+        "command": "shader-validator.addVariantFromPosition",
+        "title": "Add shader variant from position",
         "category": "Shader validator",
         "icon": "$(add)"
       },
@@ -558,6 +676,20 @@
         "enablement": "view == shader-validator-variants"
       },
       {
+        "command": "shader-validator.compileMenu",
+        "title": "Compile",
+        "category": "Shader validator",
+        "icon": "$(run-view-icon)",
+        "enablement": "view == shader-validator-variants"
+      },
+      {
+        "command": "shader-validator.disassembleMenu",
+        "title": "Disassemble",
+        "category": "Shader validator",
+        "icon": "$(disassembly-editor-label-icon)",
+        "enablement": "view == shader-validator-variants"
+      },
+      {
         "command": "shader-validator.refreshMenu",
         "title": "Refresh",
         "category": "Shader validator",
@@ -569,12 +701,99 @@
         "title": "Go to shader entry point",
         "category": "Shader validator",
         "icon": "$(arrow-right)"
+      },
+      {
+        "command": "shader-validator.compileShader",
+        "title": "Compile the shader and return the result.",
+        "category": "Shader validator",
+        "icon": "$(run-view-icon)"
+      },
+      {
+        "command": "shader-validator.compileAndSaveActiveEditor",
+        "title": "Compile the active editor and prompt for save.",
+        "category": "Shader validator",
+        "icon": "$(run-view-icon)"
+      },
+      {
+        "command": "shader-validator.compileAndDisassembleActiveEditor",
+        "title": "Compile the active editor and open disassembly in editor.",
+        "category": "Shader validator",
+        "icon": "$(disassembly-editor-label-icon)"
+      },
+      {
+        "command": "shader-validator.refreshDependencyTree",
+        "title": "Refresh dependency tree",
+        "category": "Shader validator",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "shader-validator.filterDependencyTree",
+        "title": "Filter dependency tree",
+        "category": "Shader validator",
+        "icon": "$(search)"
+      },
+      {
+        "command": "shader-validator.clearDependencyTreeFilter",
+        "title": "Clear dependency tree filter",
+        "category": "Shader validator",
+        "icon": "$(close)"
+      },
+      {
+        "command": "shader-validator.revealActiveFileInDependencyTree",
+        "title": "Reveal active file in dependency tree",
+        "category": "Shader validator",
+        "icon": "$(target)"
+      },
+      {
+        "command": "shader-validator.revealActiveFileInVariantTree",
+        "title": "Reveal active file in variant tree",
+        "category": "Shader validator",
+        "icon": "$(target)"
+      },
+      {
+        "command": "shader-validator.viewVariantsAsTree",
+        "title": "View as Tree",
+        "category": "Shader validator",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "shader-validator.viewVariantsAsList",
+        "title": "View as List",
+        "category": "Shader validator",
+        "icon": "$(list-flat)"
+      },
+      {
+        "command": "shader-validator.followActiveVariantInDependencyTree",
+        "title": "Inspect the active variant file",
+        "category": "Shader validator",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "shader-validator.followActiveEditorInDependencyTree",
+        "title": "Inspect the active editor file",
+        "category": "Shader validator",
+        "icon": "$(pinned)"
       }
     ],
     "menus": {
+      "editor/context": [
+        {
+          "command": "shader-validator.addVariantFromPosition",
+          "when": "editorLangId == hlsl || editorLangId == glsl || editorLangId == wgsl",
+          "group": "shader-validator@1"
+        }
+      ],
       "commandPalette": [
         {
           "command": "shader-validator.gotoShaderEntryPoint",
+          "when": "false"
+        },
+        {
+          "command": "shader-validator.viewVariantsAsTree",
+          "when": "false"
+        },
+        {
+          "command": "shader-validator.viewVariantsAsList",
           "when": "false"
         }
       ],
@@ -588,9 +807,54 @@
           "command": "shader-validator.loadVariantDatabase",
           "when": "view == shader-validator-variants",
           "group": "navigation"
+        },
+        {
+          "command": "shader-validator.revealActiveFileInDependencyTree",
+          "when": "view == shader-validator-dependencies",
+          "group": "navigation@0"
+        },
+        {
+          "command": "shader-validator.revealActiveFileInVariantTree",
+          "when": "view == shader-validator-variants",
+          "group": "navigation@8"
+        },
+        {
+          "command": "shader-validator.viewVariantsAsTree",
+          "when": "view == shader-validator-variants && !shader-validator.variantTreeViewAsTree",
+          "group": "navigation@9"
+        },
+        {
+          "command": "shader-validator.viewVariantsAsList",
+          "when": "view == shader-validator-variants && shader-validator.variantTreeViewAsTree",
+          "group": "navigation@9"
+        },
+        {
+          "command": "shader-validator.followActiveVariantInDependencyTree",
+          "when": "view == shader-validator-dependencies && !shader-validator.dependencyTreeFollowsActiveVariant",
+          "group": "navigation@1"
+        },
+        {
+          "command": "shader-validator.followActiveEditorInDependencyTree",
+          "when": "view == shader-validator-dependencies && shader-validator.dependencyTreeFollowsActiveVariant",
+          "group": "navigation@1"
+        },
+        {
+          "command": "shader-validator.refreshDependencyTree",
+          "when": "view == shader-validator-dependencies",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
+        {
+          "command": "shader-validator.filterDependencyTree",
+          "group": "inline@1",
+          "when": "view == shader-validator-dependencies && (viewItem == dependencyFilter || viewItem == dependencyFilterActive)"
+        },
+        {
+          "command": "shader-validator.clearDependencyTreeFilter",
+          "group": "inline@2",
+          "when": "view == shader-validator-dependencies && viewItem == dependencyFilterActive"
+        },
         {
           "command": "shader-validator.addMenu",
           "group": "inline@1",
@@ -602,13 +866,23 @@
           "when": "view == shader-validator-variants && (viewItem == variant || viewItem == include || viewItem == define || viewItem == stage)"
         },
         {
-          "command": "shader-validator.deleteMenu",
+          "command": "shader-validator.compileMenu",
           "group": "inline@3",
+          "when": "view == shader-validator-variants && (viewItem == variant)"
+        },
+        {
+          "command": "shader-validator.disassembleMenu",
+          "group": "inline@4",
+          "when": "view == shader-validator-variants && (viewItem == variant)"
+        },
+        {
+          "command": "shader-validator.deleteMenu",
+          "group": "inline@5",
           "when": "view == shader-validator-variants && (viewItem == variant || viewItem == include || viewItem == define || viewItem == file || viewItem == database)"
         },
         {
           "command": "shader-validator.refreshMenu",
-          "group": "inline@4",
+          "group": "inline@6",
           "when": "view == shader-validator-variants && (viewItem == database)"
         }
       ]
@@ -627,6 +901,11 @@
         {
           "id": "shader-validator-variants",
           "name": "variants",
+          "icon": "res/icons/hlsl-icon.svg"
+        },
+        {
+          "id": "shader-validator-dependencies",
+          "name": "dependencies",
           "icon": "res/icons/hlsl-icon.svg"
         }
       ]
@@ -657,7 +936,6 @@
     "open-in-browser": "vscode-test-web --extensionDevelopmentPath=. .",
     "pretest": "webpack --mode development && tsc -p . --outDir out",
     "test": "node ./out/test/runTest.js",
-    "test-wasi": "node ./out/test/runTest.js -- --useWasiServer",
     "lint": "eslint src --ext ts"
   },
   "devDependencies": {
@@ -669,10 +947,12 @@
     "@typescript-eslint/parser": "^8.54.0",
     "@vscode/test-cli": "^0.0.10",
     "@vscode/test-electron": "^2.4.1",
-    "@vscode/test-web": "^0.0.60",
+    "@vscode/test-web": "^0.0.80",
+    "assert": "^2.1.0",
     "eslint": "^9.39.2",
     "glob": "^8.0.3",
     "mocha": "^10.1.0",
+    "process": "^0.11.10",
     "ts-loader": "^9.5.1",
     "typescript": "^4.9.3",
     "webpack": "^5.93.0",
@@ -682,6 +962,6 @@
     "@vscode/wasm-wasi": "^1.0.1",
     "os-browserify": "^0.3.0",
     "path-browserify": "^1.0.1",
-    "vscode-languageclient": "^10.0.0-next.3"
+    "vscode-languageclient": "10.0.0-next.7"
   }
 }

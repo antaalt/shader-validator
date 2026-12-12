@@ -2,9 +2,10 @@ import * as vscode from 'vscode';
 import { resolveVSCodeVariables, ShaderLanguageClient } from '../../client';
 import { ShaderStage, ShaderVariant, ShaderVariantFile, UriMap } from './variant';
 import { DocumentUri, ProtocolNotificationType, ProtocolRequestType, TextDocumentIdentifier, TextDocumentRegistrationOptions } from 'vscode-languageclient';
+import { DependencyTreeNode, dependencyTreeRequest } from '../../request';
 
 export interface ShaderVariantSerialized {
-    url: DocumentUri,
+    uri: DocumentUri,
     shadingLanguage: string,
     entryPoint: string,
     stage: string | null,
@@ -17,9 +18,9 @@ export type ShaderEntryPoint = {
     range: vscode.Range,
 };
 
-function shaderVariantToSerialized(url: DocumentUri, languageId: string, e: ShaderVariant) : ShaderVariantSerialized {
+function shaderVariantToSerialized(uri: DocumentUri, languageId: string, e: ShaderVariant) : ShaderVariantSerialized {
     return {
-        url: url,
+        uri,
         shadingLanguage: languageId,
         entryPoint: e.name,
         stage: (e.stage.stage === ShaderStage.auto) ? null : ShaderStage[e.stage.stage],
@@ -97,17 +98,19 @@ export class ShaderVariantNotifier {
         }
         // Prepare entry point symbol cache
         for (let editor of vscode.window.visibleTextEditors) {
-            if (editor.document.uri.scheme === 'file') {
+            if (ShaderLanguageClient.isTextDocumentSupported(editor.document)) {
                 this.shaderEntryPointList.set(editor.document.uri, []);
             }
         }
         context.subscriptions.push(vscode.workspace.onDidOpenTextDocument(document => {
-            if (document.uri.scheme === 'file') {
+            if (ShaderLanguageClient.isTextDocumentSupported(document)) {
                 this.shaderEntryPointList.set(document.uri, []);
             }
         }));
         context.subscriptions.push(vscode.workspace.onDidCloseTextDocument(document => {
-            this.shaderEntryPointList.delete(document.uri);
+            if (ShaderLanguageClient.isTextDocumentSupported(document)) {
+                this.shaderEntryPointList.delete(document.uri);
+            }
         }));
         context.subscriptions.push(vscode.workspace.onDidRenameFiles(document => {
             for (const fileObj of document.files) {
@@ -134,11 +137,12 @@ export class ShaderVariantNotifier {
             // sometimes, its goes in random place in file... 
             // TODO: Should use regex & read diag region instead.
             //let diagnostic = vscode.languages.getDiagnostics().find(([diagUri, diags]) => diagUri === uri);
-            
-            this.goToShaderEntryPoint(uri, entryPointName, true);
+            if (ShaderLanguageClient.isUriSupported(uri)) {
+                this.goToShaderEntryPoint(uri, entryPointName, true);
+            }
         }));
     }
-    notifyVariantChanged(variantFile: ShaderVariantFile, activeVariant: ShaderVariant | null) {
+    async notifyVariantChanged(variantUri: vscode.Uri, activeVariant: ShaderVariant | null) {
         function capitalizeFirstLetter(str: string): string {
             return str.charAt(0).toUpperCase() + str.slice(1);
         }
@@ -148,7 +152,7 @@ export class ShaderVariantNotifier {
             console.assert(activeVariant.isActive);
             // Open document to get language ID.
             // This does not open the document in the editor, only internally.
-            vscode.workspace.openTextDocument(activeVariant.uri).then(doc => {
+            let _document = await vscode.workspace.openTextDocument(activeVariant.uri).then(async doc => {
                 this.server.sendNotification(didChangeShaderVariantNotification, {
                     // Need this check again here because its async
                     shaderVariant: activeVariant ? shaderVariantToSerialized(
@@ -158,16 +162,19 @@ export class ShaderVariantNotifier {
                     ) : null,
                 });
                 // Symbols might have changed, so request them as we might change context
-                this.requestDocumentSymbol(variantFile.uri);
+                await this.requestDocumentSymbol(variantUri);
+            }, reason => {
+                console.error(`Failed to open file ${vscode.workspace.asRelativePath(activeVariant.uri)} to notify variant change: ${reason}.`);
+                vscode.window.showWarningMessage(`Failed to open file ${vscode.workspace.asRelativePath(activeVariant.uri)} to notify variant change: ${reason}.`);
             });
         } else {
             this.server.sendNotification(didChangeShaderVariantNotification, {
                 shaderVariant: null,
             });
-            this.requestDocumentSymbol(variantFile.uri);
+            await this.requestDocumentSymbol(variantUri);
         }
     }
-    private requestDocumentSymbol(uri: vscode.Uri) {
+    private async requestDocumentSymbol(uri: vscode.Uri) {
         // TODO: should request inlay hint aswell.
         // This one seems to get symbol from cache without requesting the server...
         //vscode.commands.executeCommand("vscode.executeDocumentSymbolProvider", file.uri);
@@ -180,30 +187,58 @@ export class ShaderVariantNotifier {
         // We have to rely on a dirty hack instead.
         // Need to check this does not break anything
         // Dirty hack to trigger document symbol update
-        // Ideally, it should retrigger dependencies aswell.
         // See https://github.com/microsoft/vscode/issues/108722 (Old one https://github.com/microsoft/vscode/issues/71454)
+        
+        // Get all dependencies and force their update.
+        let dependencies = [uri];
+        try {
+            let dependencyTree = await this.server.sendRequest(dependencyTreeRequest, {
+                uri: this.server.uriAsString(uri),
+            });
+            // Uris are in the server namespace, which is the mounted one under WASI, so they
+            // have to go through the client converter to be matched against opened documents.
+            let server = this.server;
+            function flattenTree(tree: DependencyTreeNode): vscode.Uri[] {
+                let uris = [server.stringAsUri(tree.uri)];
+                for (let include of tree.includes) {
+                    uris.push(...flattenTree(include))
+                }
+                return uris;
+            }
+            dependencies = flattenTree(dependencyTree);
+        } catch(error) {
+            const message = error instanceof Error ? error.message : `${error}`;
+            console.error("Failed to get dependency tree: ", message);
+        }
 
         // Only trigger it if requested by user as it may be a bit invasive.
         let updateSymbolsOnVariantUpdate = vscode.workspace.getConfiguration("shader-validator").get<boolean>("updateSymbolsOnVariantUpdate");
         if (updateSymbolsOnVariantUpdate) {
-            let visibleEditor = vscode.window.visibleTextEditors.find(e => e.document.uri.path === uri.path);
-            if (visibleEditor) {
-                let editor = visibleEditor;
-                editor.edit(editBuilder => {
-                    for (let iLine = 0; iLine < editor.document.lineCount; iLine++) {
-                        // Find first non-empty line to avoid crashing on empty line with negative position.
-                        let line = editor.document.lineAt(iLine);
-                        if (line.text.length > 0) {
-                            const text = line.text;
-                            const c = line.range.end.character;
-                            // Remove last character of first line and add it back.
-                            editBuilder.delete(new vscode.Range(iLine, c-1, iLine, c));
-                            editBuilder.insert(new vscode.Position(iLine, c), text[c-1]);
-                            break;
+            // With variant, current editor might not be the variant one we request symbols for.
+            for (let fileToUpdate of dependencies) {
+                // TODO: should not use visibleTextEditors as this only impact the currently active one.
+                // saving all files of tree might be a bit invasive though on huge dependencies...
+                // Compare fsPath as it normalizes the drive letter case on Windows, unlike path.
+                let visibleEditor = vscode.window.visibleTextEditors.find(e => e.document.uri.fsPath === fileToUpdate.fsPath);
+                if (visibleEditor) {
+                    console.debug(`Updating symbols of file ${fileToUpdate.path} by triggering a save.`);
+                    let editor = visibleEditor;
+                    await editor.edit(editBuilder => {
+                        for (let iLine = 0; iLine < editor.document.lineCount; iLine++) {
+                            // Find first non-empty line to avoid crashing on empty line with negative position.
+                            let line = editor.document.lineAt(iLine);
+                            if (line.text.length > 0) {
+                                const text = line.text;
+                                const c = line.range.end.character;
+                                // Remove last character of first line and add it back.
+                                editBuilder.delete(new vscode.Range(iLine, c-1, iLine, c));
+                                editBuilder.insert(new vscode.Position(iLine, c), text[c-1]);
+                                break;
+                            }
                         }
-                    }
-                    // All empty lines means no symbols !
-                });
+                        // All empty lines means no symbols !
+                    });
+                }
             }
         }
     }
@@ -256,10 +291,9 @@ export class ShaderVariantNotifier {
         });
     }
     private updateDecoration(editor: vscode.TextEditor) {
-        let entryPoints = this.shaderEntryPointList.get(editor.document.uri);
-
-        if (entryPoints) {
-            if (this.activeVariant) {
+        if (this.activeVariant && this.activeVariant.uri.toString() === editor.document.uri.toString()) {
+            let entryPoints = this.shaderEntryPointList.get(editor.document.uri);
+            if (entryPoints) {
                 let found = false;
                 for (let entryPoint of entryPoints) {
                     if (entryPoint.entryPoint === this.activeVariant.name) {
@@ -271,11 +305,11 @@ export class ShaderVariantNotifier {
                     }
                 }
                 if (!found) {
-                    console.info("Entry point not found in ", entryPoints);
+                    console.warn(`Variant entry point '${this.activeVariant.name}' not found in list ${JSON.stringify(entryPoints.map(e => e.entryPoint))}`);
                     editor.setDecorations(this.getDecorator(editor.document.languageId), []);
                 }
             } else {
-                console.info("No active variant ", entryPoints);
+                console.warn("No entryPoints found in active variant file.");
                 editor.setDecorations(this.getDecorator(editor.document.languageId), []);
             }
         } else {
@@ -284,7 +318,7 @@ export class ShaderVariantNotifier {
     }
     updateDecorations(uri?: vscode.Uri) {
         for (let editor of vscode.window.visibleTextEditors) {
-            if (editor.document.uri.scheme === 'file') {
+            if (ShaderLanguageClient.isTextDocumentSupported(editor.document)) {
                 this.updateDecoration(editor);
             }
         }

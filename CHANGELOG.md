@@ -7,6 +7,112 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [unreleased]
 
+## [2.1.0] - 2026-12-08
+
+### Added
+
+- New command `shader-validator.addVariantFromPosition`, also available from the editor context menu. It adds a variant for the function under the cursor, with the defines required to make that code active. If no function encloses the cursor, you are asked for an entry point.
+
+### Fixed
+
+- Go to definition returned the same location several times.
+- HLSL includes using angle brackets (`#include <file.hlsl>`) were not recognized when looking up the word under the cursor.
+
+### Changed
+
+- Using [shader-language-server v2.1.0](https://github.com/antaalt/shader-sense/releases/tag/v2.1.0) with the new `textDocument/requiredDefines` request and a few fixes.
+- Improved Marketplace listing: clearer display name and description, Linters and Formatters categories, more search keywords, and a reworked README.
+
+## [2.0.0] - 2026-11-26
+
+The extension now has full WGSL support through WESL, and the variant and dependency views are easier to use.
+
+### Added
+
+- WESL support, with `.wesl` files, syntax highlighting for imports and WESL attributes, and import resolution.
+- New settings for resolving WESL imports `shader-validator.wgsl.packageRoot` and `shader-validator.wgsl.packages`.
+- New setting `shader-validator.hlsl.preamble` to add a preamble to all HLSL files.
+- Disassembly of compilation results, with new commands `shader-validator.disassembleMenu` and `shader-validator.compileAndDisassembleActiveEditor`. SPIR-V and DXIL now have their own language with syntax highlighting.
+- Filter for the dependency view.
+- Reveal button for the current file in the dependency and variant views.
+- Ability to pin the current variant in the dependency view.
+- Variants can be viewed as a tree when there are many of them, with a collapse all button.
+- Prompt to add a variant when adding a new file, and the new variant is revealed in the view.
+- Nightly release.
+
+### Fixed
+
+- Crash when loading the editor because the variant database URI failed to parse.
+- URI comparison failing when the drive letter case differs.
+- Dependency tree was updated when focusing the terminal or other panes.
+- Timeout when adding a file that already has a variant, because the extension prompted to add a variant anyway.
+- Crash in WASI caused by glslang's larger memory footprint (bad alloc). The memory option now matches the new WASI server.
+- HLSL directives were not highlighted when they contained spaces, and a comment at the end of a preprocessor directive broke highlighting.
+- Syntax highlighting for macros defined with empty parentheses, and types now take priority over function calls.
+- Crash at startup when debugging the extension with F5, and broken source maps and breakpoints due to a webpack path issue.
+
+### Changed
+
+- Using [shader-language-server v2.0.0](https://github.com/antaalt/shader-sense/releases/tag/v2.0.0) with WESL support, disassembly, preambles for all languages, and various fixes.
+- Renamed URL to URI across the extension to match the server protocol. Variant change notifications now pass a URI instead of a file path.
+
+## [1.6.0] - 2026-09-20
+
+### Added
+
+- New dependency tree view listing the files included by the current shader, as resolved by the server.
+- New settings for overriding GLSL profile and version `shader-validator.glsl.version.profile` and `shader-validator.glsl.version.version`.
+- Update all dependencies of variant using dependencyTree request on variant change.
+
+### Fixed
+
+- Check for uri scheme.
+- Entry point was decorating all files instead of only variant file.
+
+### Changed
+
+- Web test in ci splitted from main task to speed up ci.
+- Ask user to install wasm runner only when creating wasi server.
+- Using [shader-language-server v1.6.2](https://github.com/antaalt/shader-sense/releases/tag/v1.6.2) with dependency tree request and few fixes.
+
+## [1.5.0] - 2026-09-07
+
+### Added
+
+- New UI to request compilation result from server. User can now save result of compilation. Return spirv or dxil depending on shader type.
+
+### Fixed
+
+- Extension should now work correctly in web browser as it was failing initialization when no workspace are opened.
+- Fix issues on the web with variant database parsing failing.
+
+### Changed
+
+- Using [shader-language-server v1.5.0](https://github.com/antaalt/shader-sense/releases/tag/v1.5.0) with compilation result and few fixes.
+
+## [1.4.4] - 2026-08-14
+
+### Added
+
+- New setting `shader-validator.validateConfig` to control setting validation (enabled by default)
+- Disallow editing shader variant database as it may trigger weird behavior and sync issues.
+- Variant database are now watched for change. This make refresh button deprecated, keeping for solving potential watch issues.
+
+### Changed
+
+- Using [shader-language-server v1.4.3](https://github.com/antaalt/shader-sense/releases/tag/v1.4.3) with some fix concerning configuration.
+
+## [1.4.3] - 2026-08-03
+
+### Fixed
+
+- Path remapping setting was not correctly setup.
+- Support for WebGL with newly added field `None` in `shader-validator.glsl.targetClient` and `shader-validator.glsl.spirvVersion`
+
+### Changed
+
+- Using [shader-language-server v1.4.2](https://github.com/antaalt/shader-sense/releases/tag/v1.4.2) with some fix concerning configuration.
+
 ## [1.4.2] - 2026-07-15
 
 ### Fixed
@@ -417,7 +523,13 @@ Initial release of this extension using [shader-language-server v0.0.1](https://
 
 
 <!-- Below are link for above changelog titles-->
-[unreleased]: https://github.com/antaalt/shader-validator/compare/v1.4.2...HEAD
+[unreleased]: https://github.com/antaalt/shader-validator/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/antaalt/shader-validator/compare/v2.0.0...v2.1.0
+[2.0.0]: https://github.com/antaalt/shader-validator/compare/v1.6.0...v2.0.0
+[1.6.0]: https://github.com/antaalt/shader-validator/compare/v1.5.0...v1.6.0
+[1.5.0]: https://github.com/antaalt/shader-validator/compare/v1.4.4...v1.5.0
+[1.4.4]: https://github.com/antaalt/shader-validator/compare/v1.4.3...v1.4.4
+[1.4.3]: https://github.com/antaalt/shader-validator/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/antaalt/shader-validator/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/antaalt/shader-validator/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/antaalt/shader-validator/compare/v1.3.3...v1.4.0
