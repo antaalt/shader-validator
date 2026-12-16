@@ -1,7 +1,7 @@
 {
   "name": "shader-validator",
   "displayName": "Shader validator for HLSL/GLSL/WGSL",
-  "description": "Shader support with real-time compiler errors (DXC, glslang, Naga), completion, go-to-definition, hover and syntax highlighting for HLSL, GLSL, WGSL/WESL",
+  "description": "Shader support with real-time compiler errors (DXC, glslang, Naga, Slang compiler), completion, go-to-definition, hover and syntax highlighting for HLSL, GLSL, WGSL/WESL, Slang",
   "icon": "res/logo-shader-validator.png",
   "galleryBanner": {
     "color": "#9ad0ff",
@@ -34,6 +34,7 @@
     "glsl",
     "wgsl",
     "wesl",
+    "slang",
     "dxc",
     "naga",
     "glslang",
@@ -53,7 +54,8 @@
   "activationEvents": [
     "onLanguage:glsl",
     "onLanguage:wgsl",
-    "onLanguage:hlsl"
+    "onLanguage:hlsl",
+    "onLanguage:slang"
   ],
   "main": "./dist/node/extension",
   "browser": "./dist/web/extension",
@@ -548,6 +550,11 @@
             "description": "Enable Slang support for language server.",
             "type": "boolean",
             "default": true
+          },
+          "shader-validator.slang.preamble": {
+            "type": "string",
+            "description": "Specify a path to a file containing a preamble for all Slang files.",
+            "default": ""
           }
         }
       },
@@ -779,7 +786,7 @@
       "editor/context": [
         {
           "command": "shader-validator.addVariantFromPosition",
-          "when": "editorLangId == hlsl || editorLangId == glsl || editorLangId == wgsl",
+          "when": "editorLangId == hlsl || editorLangId == glsl || editorLangId == wgsl || editorLangId == slang",
           "group": "shader-validator@1"
         }
       ],
