@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [unreleased]
 
+## [2.1.1] - 2026-12-23
+
+### Fixed
+
+- Members of HLSL `ConstantBuffer<T>` and `TextureBuffer<T>` were not resolved for hover, go to definition and completion.
+- Structs declared with a macro standing for the `struct` keyword (`#define SHADER_STRUCT struct`) were not recognized in HLSL and GLSL. This requires the `shader-validator.experimentalMacroExpansion` setting.
+- Go to definition on an enum value opened the current file instead of the included file declaring the enum.
+- Server crash when resolving a value of an intrinsic enum, such as `RAY_FLAG::RAY_FLAG_NONE`.
+- Completion of enum values displayed the name of the current file instead of the file declaring the enum.
+
+### Changed
+
+- Using [shader-language-server v2.1.1](https://github.com/antaalt/shader-sense/releases/tag/v2.1.1).
+
 ## [2.1.0] - 2026-12-08
 
 ### Added
@@ -523,7 +537,8 @@ Initial release of this extension using [shader-language-server v0.0.1](https://
 
 
 <!-- Below are link for above changelog titles-->
-[unreleased]: https://github.com/antaalt/shader-validator/compare/v2.1.0...HEAD
+[unreleased]: https://github.com/antaalt/shader-validator/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/antaalt/shader-validator/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/antaalt/shader-validator/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/antaalt/shader-validator/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/antaalt/shader-validator/compare/v1.5.0...v1.6.0
