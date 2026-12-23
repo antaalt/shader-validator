@@ -99,11 +99,18 @@ jobs:
           fileName: 'shader-language-server-wasm32-wasip1-threads.zip'
       - name: Create bin folder
         run: mkdir -p ./bin
+      # unzip is not available anymore on Windows runners, so use pwsh which is available on all of them.
       - name: Copy native binary to bin
         if: ${{ matrix.npm-target != 'wasi' && matrix.npm-target != 'web' }}
-        run: mkdir ./bin/${{ matrix.npm-target }} && unzip shader-language-server-${{ matrix.rust-target }}.zip -d ./bin/${{ matrix.npm-target }} && rm ./shader-language-server-${{ matrix.rust-target }}.zip
+        shell: pwsh
+        run: |
+          Expand-Archive -Path ./shader-language-server-${{ matrix.rust-target }}.zip -DestinationPath ./bin/${{ matrix.npm-target }}
+          Remove-Item ./shader-language-server-${{ matrix.rust-target }}.zip
       - name: Copy wasi binary to bin
-        run: mkdir ./bin/wasi && unzip shader-language-server-wasm32-wasip1-threads.zip -d ./bin/wasi && rm ./shader-language-server-wasm32-wasip1-threads.zip
+        shell: pwsh
+        run: |
+          Expand-Archive -Path ./shader-language-server-wasm32-wasip1-threads.zip -DestinationPath ./bin/wasi
+          Remove-Item ./shader-language-server-wasm32-wasip1-threads.zip
       - name: Mark server as executable on Linux and MacOS
         # https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#runner-context
         if: (runner.os == 'Linux' || runner.os == 'macOS') && matrix.npm-target != 'wasi' && matrix.npm-target != 'web'
